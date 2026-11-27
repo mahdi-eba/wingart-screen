@@ -1,59 +1,132 @@
+<div dir="rtl">
+
 # WingArt Screen
 
-Turn an Android phone or tablet into a second screen for Windows, over Wi-Fi or a USB cable.
-Light, quiet, black-and-white — a small silver-screen projector for your desk.
+گوشی یا تبلت اندرویدی‌ت رو با **وای‌فای** یا **کابل USB** به یک مانیتور دوم برای ویندوز تبدیل کن.
+سبک، ساده و با تم سیاه‌وسفیدِ سینماهای قدیمی 🎞️
 
-Made by **WingArt Studio** · https://t.me/wingartstudio
+ساخته‌شده توسط **WingArt Studio** · [t.me/wingartstudio](https://t.me/wingartstudio)
 
-## Download
-Go to **Releases** and take:
-- `WingArtScreen-Setup-x64.exe` — Windows 64-bit
-- `WingArtScreen-Setup-x86.exe` — Windows 32-bit
-- `WingArtScreen.apk` — Android 5.0+
+---
 
-## Use it
-1. Install and open **WingArt Screen** on the PC. It starts broadcasting and shows a 4-digit access code.
-2. Open the app on the phone. Your PC appears under *Now showing*; type the code and tap it.
-   (If it doesn't appear, enter the PC address by hand.)
-3. **USB cable:** turn on *Developer options → USB debugging* on the phone, plug it in, press
-   *USB CABLE SETUP* on the PC, then tap *USB CABLE* on the phone.
+## ✨ امکانات
 
-## Extend mode (real second monitor)
-Windows only gives you a second monitor if a display exists for it. Install a virtual display driver
-(free, open source: https://github.com/VirtualDrivers/Virtual-Display-Driver/releases, Windows 10/11),
-set the new monitor to *Extend these displays* in Windows Settings, then pick it under **Screen to share**.
-The button *Add a virtual screen* in the PC app walks you through it. Without a virtual display the app
-mirrors your main screen.
+- اتصال با **وای‌فای** (پیدا شدن خودکار کامپیوتر در شبکه) یا **کابل USB**
+- حالت **Mirror**: کپی صفحه‌ی اصلی روی گوشی
+- حالت **Extend**: مانیتور دوم واقعی (با نصب یک نمایشگر مجازی، توضیح پایین)
+- **کنترل با لمس**: تپ = کلیک، کشیدن = درگ، نگه‌داشتن = راست‌کلیک، دو انگشت = اسکرول
+- انتخاب مانیتوری که می‌خوای نمایش داده بشه
+- کیفیت تصویر و FPS قابل تنظیم، و تنظیم خودکار کیفیت وقتی اتصال کند باشه
+- کد دسترسی ۴ رقمی تا کس دیگه‌ای وصل نشه
+- چرخش صفحه (افقی / عمودی / خودکار)
+- برنامه‌ی ویندوز توی تری (کنار ساعت) می‌مونه و می‌تونه همراه ویندوز بالا بیاد
 
-## Touch
-Tap = click · drag = drag · hold = right-click · two-finger drag = scroll.
-Turn it off from the PC (checkbox) or from the ☰ menu on the phone. Windows ignores injected input on
-elevated (administrator) windows and on the UAC prompt.
+---
 
-## Phone menu (☰, top-right)
-Touch on/off · orientation (landscape / portrait / auto) · disconnect.
+## ⬇️ دانلود
 
-## Speed
-Frames that did not change are not sent. If the link is slow, picture quality drops by itself and recovers.
+از بخش **[Releases](../../releases/latest)** همین صفحه، آخرین نسخه رو دانلود کن:
 
-## Releases and versions
-Every push to `main` runs `.github/workflows/build.yml`, builds both installers and the APK, bumps the
-version automatically (`1.0.<run number>`) and publishes a GitHub Release.
+| فایل | مناسب برای |
+|---|---|
+| `WingArtScreen-Setup-x64.exe` | ویندوز ۶۴ بیت |
+| `WingArtScreen-Setup-x86.exe` | ویندوز ۳۲ بیت |
+| `WingArtScreen.apk` | اندروید ۵.۰ به بالا |
 
-## Layout
-- `host/` — Windows app (C#, .NET Framework 4.8, WinForms, no external packages)
-- `installer/` — Inno Setup script (also adds the firewall rule and bundles adb)
-- `android/` — Android app (Kotlin, no external libraries)
-- `tools/make_icons.py` — regenerates the icons
+> اگه نمی‌دونی ویندوزت ۳۲ بیتی هست یا ۶۴ بیتی: Settings ← System ← About ← System type
 
-## Protocol (v1)
-- UDP 47800: phone sends `WINGART_DISCOVER`, PC replies `WINGART_HOST|name|47801`
-- TCP 47801: phone sends `HELLO <pin> <width> <height>\n`, PC replies `OK\n` or `DENY\n`, then frames of
-  `[int32 big-endian length][JPEG]`. Five wrong codes in a minute lock the PC out for that minute.
+---
 
-## Logs
-Windows: `%AppData%\WingArtScreen\log.txt` (About Us → Open log folder). Send it with bug reports.
+## 🖥️ نصب روی ویندوز
 
-## Build locally
-- Windows: `dotnet build host/WingArtScreen.Host.csproj -c Release -p:PlatformTarget=x64`
-- Android: open `android/` in Android Studio, or `gradle -p android assembleRelease`
+1. فایل `WingArtScreen-Setup-x64.exe` (یا x86) رو اجرا کن.
+2. اگه ویندوز هشدار **SmartScreen** داد (چون برنامه امضای دیجیتال نداره): روی **More info** و بعد **Run anyway** بزن.
+3. مراحل نصب رو تا آخر برو. نصاب خودش اجازه‌ی فایروال رو هم اضافه می‌کنه.
+4. برنامه رو باز کن. یک **کد دسترسی ۴ رقمی** می‌بینی و پخش خودکار شروع میشه.
+
+نیازمندی: ویندوز ۷ یا بالاتر با **.NET Framework 4.8** (توی ویندوز ۱۰ و ۱۱ از قبل هست).
+
+## 📱 نصب روی اندروید
+
+1. فایل `WingArtScreen.apk` رو روی گوشی دانلود کن.
+2. بازش کن و اگه خواست، اجازه‌ی **نصب از منبع ناشناس** رو بده.
+3. نصب کن و برنامه رو باز کن.
+
+---
+
+## 🚀 طرز استفاده
+
+### با وای‌فای
+1. گوشی و کامپیوتر باید به **یک شبکه‌ی وای‌فای** وصل باشن.
+2. برنامه‌ی ویندوز رو باز کن و کد ۴ رقمی رو ببین.
+3. توی گوشی، اسم کامپیوتر زیر **NOW SHOWING** میاد. کد رو وارد کن و روش بزن.
+4. اگه کامپیوتر پیدا نشد، آدرس IP کامپیوتر (که توی برنامه‌ی ویندوز نوشته) رو دستی بزن.
+
+### با کابل USB
+1. توی گوشی: Settings ← About phone ← هفت بار روی **Build number** بزن تا Developer options فعال بشه.
+2. وارد **Developer options** شو و **USB debugging** رو روشن کن.
+3. گوشی رو با کابل به کامپیوتر وصل کن و پیام «Allow USB debugging» رو تأیید کن.
+4. توی برنامه‌ی ویندوز دکمه‌ی **USB CABLE SETUP** رو بزن.
+5. توی گوشی کد رو بزن و روی **USB CABLE** بزن.
+
+### منوی روی گوشی (☰ بالا سمت راست)
+روشن/خاموش کردن لمس · تغییر جهت صفحه · قطع اتصال
+
+---
+
+## 🖥️🖥️ حالت Extend (مانیتور دوم واقعی)
+
+ویندوز بدون یک نمایشگر مجازی نمی‌تونه مانیتور دوم بسازه، برای همین:
+
+1. یک درایور نمایشگر مجازی نصب کن. پیشنهاد ما **Virtual Display Driver** (رایگان و متن‌باز، ویندوز ۱۰/۱۱) از [اینجا](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases).
+2. توی ویندوز برو Settings ← System ← Display و برای مانیتور جدید گزینه‌ی **Extend these displays** رو انتخاب کن.
+3. توی برنامه‌ی WingArt Screen، از بخش **Screen to share** همون مانیتور جدید رو انتخاب کن.
+
+بدون نمایشگر مجازی، برنامه صفحه‌ی اصلی رو کپی (Mirror) می‌کنه.
+
+---
+
+## 🛠️ مشکلات رایج
+
+| مشکل | راه‌حل |
+|---|---|
+| کامپیوتر توی گوشی پیدا نمیشه | مطمئن شو هر دو روی یک وای‌فای هستن. بعضی شبکه‌ها (مهمان / دانشگاه) ارتباط دستگاه‌ها رو می‌بندن. IP رو دستی وارد کن. |
+| «Wrong access code» | کد ۴ رقمی توی برنامه‌ی ویندوز رو دوباره ببین. ۵ بار اشتباه، یک دقیقه قفل می‌کنه. |
+| USB وصل نمیشه | USB debugging روشن باشه و پیام تأیید روی گوشی رو قبول کرده باشی. بعد دوباره **USB CABLE SETUP** رو بزن. |
+| تصویر کند یا پرش داره | توی برنامه‌ی ویندوز کیفیت رو پایین‌تر یا FPS رو کمتر کن. اتصال USB معمولاً روان‌تره. |
+| لمس روی بعضی پنجره‌ها کار نمیکنه | ویندوز ورودی رو روی پنجره‌های **Run as administrator** و پنجره‌ی UAC قبول نمی‌کنه. |
+| برنامه بسته شد | ضربدر پنجره رو که می‌زنی برنامه می‌ره توی تری. برای خروج کامل، روی آیکونش راست‌کلیک و **Exit** رو بزن. |
+
+اگه باگی دیدی، فایل لاگ رو همراه توضیح مشکل بفرست: `%AppData%\WingArtScreen\log.txt`
+(از برنامه: **ABOUT US ← OPEN LOG FOLDER**)
+
+---
+
+## 🔄 نسخه‌ها
+
+با هر آپدیت، نسخه‌ی جدید خودکار ساخته و توی [Releases](../../releases) منتشر میشه (`1.0.1`، `1.0.2`، ...).
+
+---
+
+## 👨‍💻 برای توسعه‌دهنده‌ها
+
+- `host/` — برنامه‌ی ویندوز (C#، .NET Framework 4.8، WinForms)
+- `android/` — اپ اندروید (Kotlin)
+- `installer/` — اسکریپت نصاب (Inno Setup)
+- `.github/workflows/build.yml` — ساخت و انتشار خودکار
+
+ساخت دستی:
+`dotnet build host/WingArtScreen.Host.csproj -c Release -p:PlatformTarget=x64`
+و
+`gradle -p android assembleRelease`
+
+---
+
+## 💬 درباره ما
+
+**WingArt Studio** — ساخته‌شده با ❤️
+کانال تلگرام: [t.me/wingartstudio](https://t.me/wingartstudio)
+
+لایسنس: MIT
+
+</div>
