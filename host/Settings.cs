@@ -9,6 +9,7 @@ namespace WingArtScreen
         public static volatile int Fps = 30;
         public static volatile int Quality = 60;
         public static string Pin = "";
+        public static string Language = "en";
         public static volatile string Monitor = "";
         public static volatile bool TouchEnabled = true;
 
@@ -18,6 +19,7 @@ namespace WingArtScreen
         {
             try
             {
+                Language = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fa" ? "fa" : "en";
                 if (File.Exists(FilePath))
                 {
                     foreach (var line in File.ReadAllLines(FilePath))
@@ -35,6 +37,9 @@ namespace WingArtScreen
                             case "quality":
                                 if (int.TryParse(v, out n) && n >= 10 && n <= 100) Quality = n;
                                 break;
+                            case "lang":
+                                if (v == "fa" || v == "en") Language = v;
+                                break;
                             case "monitor":
                                 Monitor = v;
                                 break;
@@ -50,6 +55,7 @@ namespace WingArtScreen
             }
             catch (Exception ex) { Log.Write(ex, "Settings.Load"); }
 
+            Lang.Fa = Language == "fa";
             if (Pin.Length != 4) { Pin = NewPin(); Save(); }
         }
 
@@ -58,7 +64,7 @@ namespace WingArtScreen
             try
             {
                 Directory.CreateDirectory(Log.Dir);
-                File.WriteAllLines(FilePath, new[] { "fps=" + Fps, "quality=" + Quality, "pin=" + Pin, "monitor=" + Monitor, "touch=" + (TouchEnabled ? "1" : "0") });
+                File.WriteAllLines(FilePath, new[] { "fps=" + Fps, "quality=" + Quality, "pin=" + Pin, "monitor=" + Monitor, "lang=" + Language, "touch=" + (TouchEnabled ? "1" : "0") });
             }
             catch (Exception ex) { Log.Write(ex, "Settings.Save"); }
         }

@@ -44,6 +44,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        L.init(this)
         window.statusBarColor = Noir.BG
         window.navigationBarColor = Noir.BG
         buildUi()
@@ -80,7 +81,7 @@ class MainActivity : Activity() {
         tv.textSize = size
         tv.setTextColor(color)
         tv.typeface = Typeface.create(Typeface.SERIF, style)
-        tv.letterSpacing = spacing
+        tv.letterSpacing = if (L.fa) 0f else spacing
         tv.gravity = Gravity.CENTER
         return tv
     }
@@ -111,7 +112,7 @@ class MainActivity : Activity() {
         b.setTextColor(if (filled) Noir.BG else Noir.FG)
         b.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
         b.textSize = 15f
-        b.letterSpacing = 0.12f
+        b.letterSpacing = if (L.fa) 0f else 0.12f
         b.background = box(if (filled) Noir.FG else Color.TRANSPARENT, Noir.FG, dp(1))
         b.setPadding(dp(12), dp(14), dp(12), dp(14))
         b.setOnClickListener { onClick() }
@@ -143,8 +144,15 @@ class MainActivity : Activity() {
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(dp(30), dp(30), dp(30), dp(30))
 
-        col.add(label("WINGART SCREEN", 28f, Noir.FG, bold = true, spacing = 0.12f), top = 8)
-        col.add(label("A SECOND SCREEN FOR THE SILVER AGE", 11f, Noir.DIM, italic = true, spacing = 0.18f), top = 4)
+        val langRow = LinearLayout(this)
+        langRow.orientation = LinearLayout.HORIZONTAL
+        langRow.gravity = Gravity.CENTER
+        langRow.addView(langChoice("English", false))
+        langRow.addView(langChoice("فارسی", true))
+        col.add(langRow, top = 0)
+
+        col.add(label("WINGART SCREEN", 28f, Noir.FG, bold = true, spacing = 0.12f), top = 4)
+        col.add(label(L.t("tagline"), 11f, Noir.DIM, italic = true, spacing = 0.18f), top = 4)
 
         val rule = View(this)
         rule.setBackgroundColor(Noir.LINE)
@@ -153,33 +161,32 @@ class MainActivity : Activity() {
         ruleLp.topMargin = dp(18)
         col.addView(rule, ruleLp)
 
-        col.add(label("NOW SHOWING", 12f, Noir.FG, bold = true, spacing = 0.2f), top = 20)
-        scanText = label("Searching for projectors on this network...", 13f, Noir.DIM, italic = true)
+        col.add(label(L.t("now_showing"), 12f, Noir.FG, bold = true, spacing = 0.2f), top = 20)
+        scanText = label(L.t("searching"), 13f, Noir.DIM, italic = true)
         col.add(scanText, top = 4)
 
         hostList = LinearLayout(this)
         hostList.orientation = LinearLayout.VERTICAL
         col.add(hostList, top = 6)
 
-        col.add(label("OR ENTER BY HAND", 12f, Noir.FG, bold = true, spacing = 0.2f), top = 22)
-        hostInput = input("PC address (e.g. 192.168.1.5)")
+        col.add(label(L.t("or_enter"), 12f, Noir.FG, bold = true, spacing = 0.2f), top = 22)
+        hostInput = input(L.t("host_hint"))
         hostInput.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         col.add(hostInput, top = 8)
 
-        pinInput = input("4-digit access code")
+        pinInput = input(L.t("pin_hint"))
         pinInput.inputType = InputType.TYPE_CLASS_NUMBER
         pinInput.filters = arrayOf<InputFilter>(InputFilter.LengthFilter(4))
         col.add(pinInput, top = 10)
 
-        col.add(button("CONNECT", true) { connect(hostInput.text.toString(), Noir.STREAM_PORT) }, top = 16)
-        col.add(button("USB CABLE", false) { connect("127.0.0.1", Noir.STREAM_PORT) }, top = 10)
+        col.add(button(L.t("connect"), true) { connect(hostInput.text.toString(), Noir.STREAM_PORT) }, top = 16)
+        col.add(button(L.t("usb"), false) { connect("127.0.0.1", Noir.STREAM_PORT) }, top = 10)
         col.add(
-            label("Cable mode: plug in, turn on USB debugging, then press \"USB CABLE SETUP\" in WingArt Screen on your PC.",
-                12f, Noir.DIM, italic = true),
+            label(L.t("usb_note"), 12f, Noir.DIM, italic = true),
             top = 8
         )
 
-        val about = label("ABOUT US  \u00B7  \u062F\u0631\u0628\u0627\u0631\u0647 \u0645\u0627", 13f, Noir.FG, bold = true, spacing = 0.1f)
+        val about = label(L.t("about_link"), 13f, Noir.FG, bold = true, spacing = 0.1f)
         about.setPadding(0, dp(14), 0, dp(14))
         about.setOnClickListener { showAbout() }
         col.add(about, top = 14)
@@ -194,6 +201,19 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
+    private fun langChoice(name: String, persian: Boolean): TextView {
+        val active = L.fa == persian
+        val tv = label(name, 14f, if (active) Noir.FG else Noir.DIM, bold = active)
+        tv.setPadding(dp(14), dp(8), dp(14), dp(8))
+        tv.setOnClickListener {
+            if (L.fa != persian) {
+                L.set(this, persian)
+                recreate()
+            }
+        }
+        return tv
+    }
+
     private fun versionName(): String =
         try {
             packageManager.getPackageInfo(packageName, 0).versionName ?: ""
@@ -202,22 +222,18 @@ class MainActivity : Activity() {
         }
 
     private fun showAbout() {
-        val msg = "WingArt Screen  v" + versionName() + "\n\n" +
-                "Turn your Android phone or tablet into a second screen for Windows, over Wi-Fi or USB cable.\n\n" +
-                "Made with care by WingArt Studio.\n" +
-                "\u062F\u0631\u0628\u0627\u0631\u0647 \u0645\u0627: \u0633\u0627\u062E\u062A\u0647\u200C\u0634\u062F\u0647 \u062A\u0648\u0633\u0637 \u0627\u0633\u062A\u0648\u062F\u06CC\u0648 \u0648\u06CC\u0646\u06AF\u200C\u0622\u0631\u062A\n\n" +
-                "https://t.me/wingartstudio"
+        val msg = L.f("about_body", versionName())
         AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
-            .setTitle("About Us")
+            .setTitle(L.t("about_title"))
             .setMessage(msg)
-            .setPositiveButton("Open Telegram") { _, _ ->
+            .setPositiveButton(L.t("open_tg")) { _, _ ->
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/wingartstudio")))
                 } catch (e: Exception) {
-                    toast("No app can open this link")
+                    toast(L.t("no_app"))
                 }
             }
-            .setNegativeButton("Close", null)
+            .setNegativeButton(L.t("close"), null)
             .show()
     }
 
@@ -229,11 +245,11 @@ class MainActivity : Activity() {
         val host = rawHost.trim()
         val pin = pinInput.text.toString().trim()
         if (host.isEmpty()) {
-            toast("Enter the PC address, or pick a projector from the list")
+            toast(L.t("toast_host"))
             return
         }
         if (pin.length != 4) {
-            toast("Enter the 4-digit access code shown on your PC")
+            toast(L.t("toast_pin"))
             pinInput.requestFocus()
             return
         }
@@ -310,7 +326,7 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread { scanText.text = "Auto-search unavailable. Enter the address by hand." }
+                runOnUiThread { scanText.text = L.t("autosearch_fail") }
             } finally {
                 try {
                     sock?.close()
@@ -323,7 +339,7 @@ class MainActivity : Activity() {
     private fun addHost(ip: String, h: Host) {
         if (hosts[ip] == h) return
         hosts[ip] = h
-        scanText.text = "Projector found. Tap to connect."
+        scanText.text = L.t("found")
         hostList.removeAllViews()
         for ((addr, host) in hosts) {
             val b = button("\u25B6  ${host.name}   \u00B7   $addr", false) {
@@ -331,7 +347,7 @@ class MainActivity : Activity() {
                 connect(addr, host.port)
             }
             b.textSize = 14f
-            b.letterSpacing = 0.04f
+            b.letterSpacing = 0f
             hostList.add(b, top = 8)
         }
     }

@@ -77,6 +77,7 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        L.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= 28) {
             val lp = window.attributes
@@ -127,7 +128,7 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
         root.addView(menu, mlp)
 
         setContentView(root)
-        setStatus("Connecting...")
+        setStatus(L.f("connecting", host))
     }
 
     override fun onResume() {
@@ -291,10 +292,12 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
 
     private fun showMenu() {
         val orient = prefs.getString("orient", "landscape") ?: "landscape"
+        val orientName = L.t(if (orient == "portrait") "portrait" else if (orient == "auto") "auto" else "landscape")
         val items = arrayOf(
-            "Touch control: " + (if (touchOn) "ON" else "OFF"),
-            "Orientation: " + orient.uppercase(),
-            "Disconnect"
+            L.f("menu_touch", L.t(if (touchOn) "on" else "off")),
+            L.f("menu_orient", orientName),
+            L.t("menu_lang"),
+            L.t("menu_disconnect")
         )
         AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
             .setTitle("WingArt Screen")
@@ -312,6 +315,10 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
                         }
                         prefs.edit().putString("orient", next).apply()
                         applyOrientation(next)
+                    }
+                    2 -> {
+                        L.set(this, !L.fa)
+                        recreate()
                     }
                     else -> finish()
                 }
@@ -361,7 +368,7 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
             while (alive) {
                 var s: Socket? = null
                 try {
-                    setStatus("Connecting to $host...")
+                    setStatus(L.f("connecting", host))
                     s = Socket()
                     sock = s
                     s.tcpNoDelay = true
@@ -381,7 +388,7 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
 
                     val reply = readLine(inp)
                     if (reply.startsWith("DENY")) {
-                        setStatus("Wrong access code.\nCheck the number on your PC.")
+                        setStatus(L.t("wrong_code"))
                         alive = false
                         Thread.sleep(2500)
                         runOnUiThread { finish() }
@@ -420,7 +427,7 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
                     return
                 } catch (e: Exception) {
                     if (!alive) return
-                    setStatus("Signal lost.\nReconnecting...")
+                    setStatus(L.t("lost") + "\n(" + (e.message ?: e.javaClass.simpleName) + ")")
                     try {
                         Thread.sleep(1500)
                     } catch (ie: InterruptedException) {
@@ -443,7 +450,8 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
 
             while (alive) {
                 val len = inp.readInt()
-                if (len <= 0 || len > 16 * 1024 * 1024) throw IOException("bad frame size")
+                if (len == 0) continue // keep-alive from the PC
+                if (len < 0 || len > 16 * 1024 * 1024) throw IOException("bad frame size: $len")
                 if (buf.size < len) buf = ByteArray(len)
                 inp.readFully(buf, 0, len)
 

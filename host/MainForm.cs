@@ -27,16 +27,20 @@ namespace WingArtScreen
         private readonly bool _startHidden;
         private bool _exiting;
         private bool _balloonShown;
+        private bool _mainTab = true;
 
+        private ToolStripMenuItem _miOpen, _miExit;
         private Panel _pnlMain, _pnlAbout;
-        private Label _navMain, _navAbout, _lblPin, _lblStatus, _lblAddrs, _lblUsb;
+        private Label _navMain, _navAbout, _lblPin, _lblStatus, _lblAddrs, _lblUsb, _langEn, _langFa;
         private Button _btnToggle, _btnUsb, _btnNewPin, _btnVirtual;
         private CheckBox _chkTouch;
-        private bool _fillingMon;
         private ComboBox _cmbQuality, _cmbFps, _cmbMonitor;
         private bool _loading = true;
+        private bool _fillingMon;
+        private string _statusCode = "OFF";
+        private bool _statusConnected;
 
-        private static readonly string[] QualityNames = { "Low  (fastest)", "Balanced", "High", "Ultra" };
+        private static readonly string[] QualityKeys = { "q_low", "q_bal", "q_high", "q_ultra" };
         private static readonly int[] QualityValues = { 40, 60, 80, 92 };
         private static readonly int[] FpsValues = { 15, 24, 30, 45, 60 };
 
@@ -56,11 +60,8 @@ namespace WingArtScreen
             DoubleBuffered = true;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
-            BuildHeader();
-            BuildMainPanel();
-            BuildAboutPanel();
             BuildTray();
-            ShowTab(true);
+            BuildUi();
 
             _server.StatusChanged += OnStatus;
             _addrTimer.Interval = 5000;
@@ -77,15 +78,27 @@ namespace WingArtScreen
             base.SetVisibleCore(value);
         }
 
-        // ------------------------------------------------------------ UI building
+        // ------------------------------------------------------------ helpers
+
+        private static Font Fnt(float size, FontStyle style)
+        {
+            return new Font(Lang.Fa ? "Tahoma" : "Georgia", size, style);
+        }
+
+        private static void Rtl(Control c)
+        {
+            if (Lang.Fa) c.RightToLeft = RightToLeft.Yes;
+        }
 
         private Label MakeLabel(string text, Font font, Color color, Rectangle r, ContentAlignment align)
         {
-            return new Label
+            var l = new Label
             {
                 Text = text, Font = font, ForeColor = color, BackColor = Color.Transparent,
                 Bounds = r, TextAlign = align, AutoSize = false
             };
+            Rtl(l);
+            return l;
         }
 
         private Button MakeButton(string text, Rectangle r, bool filled)
@@ -93,35 +106,77 @@ namespace WingArtScreen
             var b = new Button
             {
                 Text = text, Bounds = r, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
-                Font = new Font("Georgia", 11f, FontStyle.Bold),
+                Font = Fnt(11f, FontStyle.Bold),
                 BackColor = filled ? Fg : Bg, ForeColor = filled ? Bg : Fg, UseVisualStyleBackColor = false
             };
             b.FlatAppearance.BorderColor = Fg;
             b.FlatAppearance.BorderSize = 1;
             b.FlatAppearance.MouseOverBackColor = filled ? Color.White : Color.FromArgb(38, 38, 36);
             b.FlatAppearance.MouseDownBackColor = filled ? Dim : Color.FromArgb(60, 60, 56);
+            Rtl(b);
             return b;
         }
 
         private ComboBox MakeCombo(Rectangle r)
         {
-            return new ComboBox
+            var c = new ComboBox
             {
                 Bounds = r, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
-                BackColor = Surface, ForeColor = Fg, Font = new Font("Georgia", 11f)
+                BackColor = Surface, ForeColor = Fg, Font = Fnt(11f, FontStyle.Regular)
             };
+            Rtl(c);
+            return c;
+        }
+
+        // ------------------------------------------------------------ UI building
+
+        private void BuildUi()
+        {
+            SuspendLayout();
+            while (Controls.Count > 0)
+            {
+                Control c = Controls[0];
+                Controls.RemoveAt(0);
+                c.Dispose();
+            }
+
+            BuildHeader();
+            BuildMainPanel();
+            BuildAboutPanel();
+            ShowTab(_mainTab);
+
+            _miOpen.Text = Lang.T("tray_open");
+            _miExit.Text = Lang.T("tray_exit");
+            ResumeLayout();
+
+            UpdateToggle();
+            RefreshAddresses();
+            SetStatus(_statusCode, _statusConnected);
         }
 
         private void BuildHeader()
         {
-            Controls.Add(MakeLabel("W I N G A R T   S C R E E N", new Font("Georgia", 20f, FontStyle.Bold), Fg,
-                new Rectangle(20, 34, 480, 44), ContentAlignment.MiddleCenter));
-            Controls.Add(MakeLabel("A SECOND SCREEN FOR THE SILVER AGE", new Font("Georgia", 9f, FontStyle.Italic), Dim,
-                new Rectangle(20, 80, 480, 22), ContentAlignment.MiddleCenter));
+            _langEn = MakeLabel("English", new Font("Georgia", 9f, Lang.Fa ? FontStyle.Regular : FontStyle.Bold),
+                Lang.Fa ? Dim : Fg, new Rectangle(24, 18, 62, 20), ContentAlignment.MiddleCenter);
+            _langFa = MakeLabel("فارسی", new Font("Tahoma", 9f, Lang.Fa ? FontStyle.Bold : FontStyle.Regular),
+                Lang.Fa ? Fg : Dim, new Rectangle(88, 18, 50, 20), ContentAlignment.MiddleCenter);
+            _langEn.RightToLeft = _langFa.RightToLeft = RightToLeft.No;
+            _langEn.Cursor = _langFa.Cursor = Cursors.Hand;
+            _langEn.Click += delegate { SetLanguage(false); };
+            _langFa.Click += delegate { SetLanguage(true); };
+            Controls.Add(_langEn);
+            Controls.Add(_langFa);
 
-            _navMain = MakeLabel("PROJECTION", new Font("Georgia", 11f, FontStyle.Bold), Fg,
+            var title = MakeLabel("W I N G A R T   S C R E E N", new Font("Georgia", 20f, FontStyle.Bold), Fg,
+                new Rectangle(20, 42, 480, 40), ContentAlignment.MiddleCenter);
+            title.RightToLeft = RightToLeft.No;
+            Controls.Add(title);
+            Controls.Add(MakeLabel(Lang.T("tagline"), Fnt(9f, FontStyle.Italic), Dim,
+                new Rectangle(20, 84, 480, 22), ContentAlignment.MiddleCenter));
+
+            _navMain = MakeLabel(Lang.T("nav_main"), Fnt(11f, FontStyle.Bold), Fg,
                 new Rectangle(110, 116, 150, 28), ContentAlignment.MiddleCenter);
-            _navAbout = MakeLabel("ABOUT US", new Font("Georgia", 11f, FontStyle.Bold), Dim,
+            _navAbout = MakeLabel(Lang.T("nav_about"), Fnt(11f, FontStyle.Bold), Dim,
                 new Rectangle(260, 116, 150, 28), ContentAlignment.MiddleCenter);
             _navMain.Cursor = _navAbout.Cursor = Cursors.Hand;
             _navMain.Click += delegate { ShowTab(true); };
@@ -132,23 +187,25 @@ namespace WingArtScreen
 
         private void BuildMainPanel()
         {
+            _loading = true;
             _pnlMain = new Panel { Bounds = new Rectangle(30, 156, 460, 590), BackColor = Color.Transparent };
 
-            _pnlMain.Controls.Add(MakeLabel("ACCESS CODE", new Font("Georgia", 9f, FontStyle.Bold), Dim,
+            _pnlMain.Controls.Add(MakeLabel(Lang.T("access_code"), Fnt(9f, FontStyle.Bold), Dim,
                 new Rectangle(0, 0, 460, 20), ContentAlignment.MiddleCenter));
 
             var pinBox = new Panel { Bounds = new Rectangle(110, 24, 240, 74), BackColor = Surface, BorderStyle = BorderStyle.FixedSingle };
             _lblPin = MakeLabel(Settings.Pin, new Font("Courier New", 38f, FontStyle.Bold), Fg,
                 new Rectangle(0, 0, 238, 72), ContentAlignment.MiddleCenter);
+            _lblPin.RightToLeft = RightToLeft.No;
             pinBox.Controls.Add(_lblPin);
             _pnlMain.Controls.Add(pinBox);
 
-            _btnNewPin = MakeButton("NEW CODE", new Rectangle(170, 108, 120, 30), false);
-            _btnNewPin.Font = new Font("Georgia", 9f, FontStyle.Bold);
+            _btnNewPin = MakeButton(Lang.T("new_code"), new Rectangle(170, 108, 120, 30), false);
+            _btnNewPin.Font = Fnt(9f, FontStyle.Bold);
             _btnNewPin.Click += delegate { Settings.Pin = Settings.NewPin(); Settings.Save(); _lblPin.Text = Settings.Pin; };
             _pnlMain.Controls.Add(_btnNewPin);
 
-            _lblStatus = MakeLabel("", new Font("Georgia", 12f, FontStyle.Bold), Fg,
+            _lblStatus = MakeLabel("", Fnt(12f, FontStyle.Bold), Fg,
                 new Rectangle(0, 156, 460, 26), ContentAlignment.MiddleCenter);
             _pnlMain.Controls.Add(_lblStatus);
 
@@ -156,13 +213,13 @@ namespace WingArtScreen
                 new Rectangle(0, 186, 460, 56), ContentAlignment.TopCenter);
             _pnlMain.Controls.Add(_lblAddrs);
 
-            _pnlMain.Controls.Add(MakeLabel("PICTURE QUALITY", new Font("Georgia", 9f, FontStyle.Bold), Dim,
+            _pnlMain.Controls.Add(MakeLabel(Lang.T("quality"), Fnt(9f, FontStyle.Bold), Dim,
                 new Rectangle(20, 250, 200, 20), ContentAlignment.MiddleLeft));
-            _pnlMain.Controls.Add(MakeLabel("FRAME RATE", new Font("Georgia", 9f, FontStyle.Bold), Dim,
+            _pnlMain.Controls.Add(MakeLabel(Lang.T("fps"), Fnt(9f, FontStyle.Bold), Dim,
                 new Rectangle(250, 250, 200, 20), ContentAlignment.MiddleLeft));
 
             _cmbQuality = MakeCombo(new Rectangle(20, 274, 200, 30));
-            _cmbQuality.Items.AddRange(QualityNames);
+            foreach (string k in QualityKeys) _cmbQuality.Items.Add(Lang.T(k));
             _cmbFps = MakeCombo(new Rectangle(250, 274, 190, 30));
             foreach (int f in FpsValues) _cmbFps.Items.Add(f + " fps");
 
@@ -177,7 +234,7 @@ namespace WingArtScreen
             _pnlMain.Controls.Add(_cmbQuality);
             _pnlMain.Controls.Add(_cmbFps);
 
-            _pnlMain.Controls.Add(MakeLabel("SCREEN TO SHARE", new Font("Georgia", 9f, FontStyle.Bold), Dim,
+            _pnlMain.Controls.Add(MakeLabel(Lang.T("screen"), Fnt(9f, FontStyle.Bold), Dim,
                 new Rectangle(20, 316, 420, 20), ContentAlignment.MiddleLeft));
             _cmbMonitor = MakeCombo(new Rectangle(20, 340, 420, 30));
             FillMonitors();
@@ -191,26 +248,27 @@ namespace WingArtScreen
 
             _chkTouch = new CheckBox
             {
-                Text = "Allow touch control from the phone / tablet", Checked = Settings.TouchEnabled,
-                ForeColor = Fg, BackColor = Color.Transparent, Font = new Font("Georgia", 10f),
+                Text = Lang.T("touch"), Checked = Settings.TouchEnabled,
+                ForeColor = Fg, BackColor = Color.Transparent, Font = Fnt(10f, FontStyle.Regular),
                 Bounds = new Rectangle(20, 380, 420, 26), AutoSize = false
             };
+            Rtl(_chkTouch);
             _chkTouch.CheckedChanged += delegate { Settings.TouchEnabled = _chkTouch.Checked; Settings.Save(); };
             _pnlMain.Controls.Add(_chkTouch);
 
-            _btnToggle = MakeButton("STOP BROADCAST", new Rectangle(20, 418, 420, 46), true);
+            _btnToggle = MakeButton(Lang.T("btn_stop"), new Rectangle(20, 418, 420, 46), true);
             _btnToggle.Click += delegate { ToggleBroadcast(); };
             _pnlMain.Controls.Add(_btnToggle);
 
-            _btnUsb = MakeButton("USB CABLE SETUP", new Rectangle(20, 474, 420, 40), false);
+            _btnUsb = MakeButton(Lang.T("btn_usb"), new Rectangle(20, 474, 420, 40), false);
             _btnUsb.Click += delegate { SetupUsb(); };
             _pnlMain.Controls.Add(_btnUsb);
 
-            _btnVirtual = MakeButton("ADD A VIRTUAL SCREEN (EXTEND)", new Rectangle(20, 522, 420, 40), false);
+            _btnVirtual = MakeButton(Lang.T("btn_virtual"), new Rectangle(20, 522, 420, 40), false);
             _btnVirtual.Click += delegate { ShowVirtualHelp(); };
             _pnlMain.Controls.Add(_btnVirtual);
 
-            _lblUsb = MakeLabel("", new Font("Georgia", 9f, FontStyle.Italic), Dim,
+            _lblUsb = MakeLabel("", Fnt(9f, FontStyle.Italic), Dim,
                 new Rectangle(10, 566, 440, 40), ContentAlignment.TopCenter);
             _pnlMain.Controls.Add(_lblUsb);
 
@@ -221,38 +279,33 @@ namespace WingArtScreen
         {
             _pnlAbout = new Panel { Bounds = new Rectangle(30, 156, 460, 590), BackColor = Color.Transparent, Visible = false };
 
-            _pnlAbout.Controls.Add(MakeLabel("WingArt Screen", new Font("Georgia", 18f, FontStyle.Bold), Fg,
-                new Rectangle(0, 10, 460, 36), ContentAlignment.MiddleCenter));
+            var name = MakeLabel("WingArt Screen", new Font("Georgia", 18f, FontStyle.Bold), Fg,
+                new Rectangle(0, 10, 460, 36), ContentAlignment.MiddleCenter);
+            name.RightToLeft = RightToLeft.No;
+            _pnlAbout.Controls.Add(name);
 
             Version v = Assembly.GetExecutingAssembly().GetName().Version;
-            _pnlAbout.Controls.Add(MakeLabel("version " + v.Major + "." + v.Minor + "." + v.Build,
-                new Font("Courier New", 10f), Dim, new Rectangle(0, 46, 460, 22), ContentAlignment.MiddleCenter));
+            _pnlAbout.Controls.Add(MakeLabel(Lang.T("ver") + " " + v.Major + "." + v.Minor + "." + v.Build,
+                Fnt(10f, FontStyle.Regular), Dim, new Rectangle(0, 46, 460, 22), ContentAlignment.MiddleCenter));
 
-            _pnlAbout.Controls.Add(MakeLabel(
-                "Turn your Android phone or tablet into a second screen for Windows, over Wi-Fi or a USB cable. " +
-                "Light on resources, quiet, and dressed in black and white.",
-                new Font("Georgia", 11f), Fg, new Rectangle(20, 92, 420, 90), ContentAlignment.TopCenter));
+            _pnlAbout.Controls.Add(MakeLabel(Lang.T("about_desc"), Fnt(11f, FontStyle.Regular), Fg,
+                new Rectangle(20, 92, 420, 100), ContentAlignment.TopCenter));
 
-            _pnlAbout.Controls.Add(MakeLabel("ABOUT US", new Font("Georgia", 9f, FontStyle.Bold), Dim,
-                new Rectangle(0, 200, 460, 20), ContentAlignment.MiddleCenter));
-            _pnlAbout.Controls.Add(MakeLabel("Made with care by WingArt Studio.",
-                new Font("Georgia", 12f, FontStyle.Italic), Fg, new Rectangle(0, 224, 460, 28), ContentAlignment.MiddleCenter));
-
-            var fa = MakeLabel("\u062F\u0631\u0628\u0627\u0631\u0647 \u0645\u0627: \u0633\u0627\u062E\u062A\u0647\u200C\u0634\u062F\u0647 \u062A\u0648\u0633\u0637 \u0627\u0633\u062A\u0648\u062F\u06CC\u0648 \u0648\u06CC\u0646\u06AF\u200C\u0622\u0631\u062A",
-                new Font("Tahoma", 11f), Fg, new Rectangle(0, 256, 460, 28), ContentAlignment.MiddleCenter);
-            fa.RightToLeft = RightToLeft.Yes;
-            _pnlAbout.Controls.Add(fa);
+            _pnlAbout.Controls.Add(MakeLabel(Lang.T("nav_about"), Fnt(9f, FontStyle.Bold), Dim,
+                new Rectangle(0, 210, 460, 20), ContentAlignment.MiddleCenter));
+            _pnlAbout.Controls.Add(MakeLabel(Lang.T("about_made"), Fnt(12f, FontStyle.Italic), Fg,
+                new Rectangle(0, 234, 460, 28), ContentAlignment.MiddleCenter));
 
             var link = new LinkLabel
             {
                 Text = TelegramUrl, Font = new Font("Courier New", 12f, FontStyle.Bold), BackColor = Color.Transparent,
                 LinkColor = Fg, ActiveLinkColor = Color.White, VisitedLinkColor = Dim,
-                Bounds = new Rectangle(0, 300, 460, 28), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand
+                Bounds = new Rectangle(0, 280, 460, 28), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand
             };
             link.LinkClicked += delegate { OpenUrl(TelegramUrl); };
             _pnlAbout.Controls.Add(link);
 
-            var btnLog = MakeButton("OPEN LOG FOLDER", new Rectangle(110, 360, 240, 38), false);
+            var btnLog = MakeButton(Lang.T("open_log"), new Rectangle(90, 350, 280, 38), false);
             btnLog.Click += delegate
             {
                 try { System.IO.Directory.CreateDirectory(Log.Dir); Process.Start("explorer.exe", Log.Dir); }
@@ -266,8 +319,12 @@ namespace WingArtScreen
         private void BuildTray()
         {
             var menu = new ContextMenuStrip();
-            menu.Items.Add("Open WingArt Screen", null, delegate { ShowFromTray(); });
-            menu.Items.Add("Exit", null, delegate { ExitApp(); });
+            _miOpen = new ToolStripMenuItem(Lang.T("tray_open"));
+            _miOpen.Click += delegate { ShowFromTray(); };
+            _miExit = new ToolStripMenuItem(Lang.T("tray_exit"));
+            _miExit.Click += delegate { ExitApp(); };
+            menu.Items.Add(_miOpen);
+            menu.Items.Add(_miExit);
             _tray.Text = "WingArt Screen";
             _tray.ContextMenuStrip = menu;
             _tray.Icon = Icon ?? SystemIcons.Application;
@@ -277,11 +334,22 @@ namespace WingArtScreen
 
         private void ShowTab(bool main)
         {
+            _mainTab = main;
             _pnlMain.Visible = main;
             _pnlAbout.Visible = !main;
             _navMain.ForeColor = main ? Fg : Dim;
             _navAbout.ForeColor = main ? Dim : Fg;
             Invalidate();
+        }
+
+        private void SetLanguage(bool fa)
+        {
+            if (Lang.Fa == fa) return;
+            Lang.Fa = fa;
+            Settings.Language = fa ? "fa" : "en";
+            Settings.Save();
+            // rebuild after the click handler has finished (it lives on a control we are about to dispose)
+            BeginInvoke(new Action(delegate { BuildUi(); }));
         }
 
         // double film-frame border
@@ -313,7 +381,7 @@ namespace WingArtScreen
             string err;
             if (!_server.Start(out err))
             {
-                SetStatus("OFF AIR", false);
+                SetStatus("OFF", false);
                 MessageBox.Show(err, "WingArt Screen", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             RefreshAddresses();
@@ -328,21 +396,33 @@ namespace WingArtScreen
 
         private void UpdateToggle()
         {
-            _btnToggle.Text = _server.Running ? "STOP BROADCAST" : "START BROADCAST";
+            _btnToggle.Text = Lang.T(_server.Running ? "btn_stop" : "btn_start");
         }
 
-        private void OnStatus(string text, bool connected)
+        private void OnStatus(string code, bool connected)
         {
             if (!IsHandleCreated || IsDisposed) return;
-            try { BeginInvoke(new Action(delegate { SetStatus(text, connected); UpdateToggle(); })); }
+            try { BeginInvoke(new Action(delegate { SetStatus(code, connected); UpdateToggle(); })); }
             catch (InvalidOperationException) { }
         }
 
-        private void SetStatus(string text, bool connected)
+        private static string StatusText(string code)
         {
-            _lblStatus.Text = (_server.Running || connected ? "\u25CF  " : "\u25CB  ") + text;
-            _lblStatus.ForeColor = (_server.Running || connected) ? Fg : Dim;
-            _tray.Text = text.Length > 60 ? "WingArt Screen" : "WingArt Screen - " + text;
+            if (code == "WAIT") return Lang.T("st_wait");
+            if (code == "OFF") return Lang.T("st_off");
+            if (code.StartsWith("LIVE:")) return Lang.F("st_live", code.Substring(5));
+            return code;
+        }
+
+        private void SetStatus(string code, bool connected)
+        {
+            _statusCode = code;
+            _statusConnected = connected;
+            string text = StatusText(code);
+            bool on = _server.Running || connected;
+            _lblStatus.Text = (on ? "\u25CF  " : "\u25CB  ") + text;
+            _lblStatus.ForeColor = on ? Fg : Dim;
+            _tray.Text = ("WingArt Screen - " + text).Length > 60 ? "WingArt Screen" : "WingArt Screen - " + text;
         }
 
         private void RefreshAddresses()
@@ -361,12 +441,12 @@ namespace WingArtScreen
                         string a = ua.Address.ToString();
                         if (a.StartsWith("169.254.")) continue;
                         if (sb.Length > 0) sb.AppendLine();
-                        sb.Append("PC address:  ").Append(a);
+                        sb.Append(Lang.T("addr")).Append(a);
                     }
                 }
             }
             catch (Exception ex) { Log.Write(ex, "RefreshAddresses"); }
-            _lblAddrs.Text = sb.Length == 0 ? "Not connected to a network.\r\nUSB cable mode still works." : sb.ToString();
+            _lblAddrs.Text = sb.Length == 0 ? Lang.T("no_net") : sb.ToString();
         }
 
         private sealed class MonItem
@@ -381,7 +461,7 @@ namespace WingArtScreen
             try
             {
                 _cmbMonitor.Items.Clear();
-                var main = new MonItem { Device = "", Text = "Main display (mirror)" };
+                var main = new MonItem { Device = "", Text = Lang.T("mon_main") };
                 _cmbMonitor.Items.Add(main);
                 object sel = main;
                 Screen[] all = Screen.AllScreens;
@@ -390,7 +470,8 @@ namespace WingArtScreen
                     var it = new MonItem
                     {
                         Device = all[i].DeviceName,
-                        Text = "Display " + (i + 1) + (all[i].Primary ? " (main)" : "") + "  -  " + all[i].Bounds.Width + " x " + all[i].Bounds.Height
+                        Text = Lang.T("mon_disp") + " " + (i + 1) + (all[i].Primary ? Lang.T("mon_tag") : "") + "  -  " +
+                               all[i].Bounds.Width + " x " + all[i].Bounds.Height
                     };
                     _cmbMonitor.Items.Add(it);
                     if (Settings.Monitor == it.Device) sel = it;
@@ -403,21 +484,15 @@ namespace WingArtScreen
 
         private void ShowVirtualHelp()
         {
-            var r = MessageBox.Show(
-                "Extend mode needs a virtual monitor. WingArt Screen can stream any display you choose, so any virtual display driver works.\n\n" +
-                "Free and open source option for Windows 10/11: Virtual Display Driver.\n" +
-                "1. Download and install it from its releases page.\n" +
-                "2. In Windows Settings > System > Display, set the new monitor to \"Extend these displays\".\n" +
-                "3. Come back here and pick it under \"Screen to share\".\n\n" +
-                "Open the download page now?",
-                "WingArt Screen - Extend mode", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            var r = MessageBox.Show(Lang.T("virt_text"), Lang.T("virt_title"), MessageBoxButtons.YesNo, MessageBoxIcon.Information,
+                MessageBoxDefaultButton.Button1, Lang.Fa ? MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign : 0);
             if (r == DialogResult.Yes) OpenUrl("https://github.com/VirtualDrivers/Virtual-Display-Driver/releases");
         }
 
         private void SetupUsb()
         {
             _btnUsb.Enabled = false;
-            _lblUsb.Text = "Looking for your phone...";
+            _lblUsb.Text = Lang.T("usb_looking");
             ThreadPool.QueueUserWorkItem(delegate
             {
                 bool ok;
@@ -458,7 +533,7 @@ namespace WingArtScreen
                 if (!_balloonShown)
                 {
                     _balloonShown = true;
-                    _tray.ShowBalloonTip(3000, "WingArt Screen", "Still running in the tray. Right-click the icon to exit.", ToolTipIcon.Info);
+                    _tray.ShowBalloonTip(3000, "WingArt Screen", Lang.T("tray_balloon"), ToolTipIcon.Info);
                 }
                 return;
             }

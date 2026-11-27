@@ -14,7 +14,7 @@ namespace WingArtScreen
             {
                 if (!created)
                 {
-                    MessageBox.Show("WingArt Screen is already running.\nLook for its icon in the system tray.",
+                    MessageBox.Show("WingArt Screen is already running. Look for its icon in the system tray.\nبرنامه در حال اجراست. آیکونش رو کنار ساعت (تری) ببین.",
                         "WingArt Screen", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }

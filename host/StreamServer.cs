@@ -31,7 +31,7 @@ namespace WingArtScreen
         private readonly object _gate = new object();
         private readonly Queue<DateTime> _failures = new Queue<DateTime>();
         private readonly ImageCodecInfo _jpeg = FindJpeg();
-        private readonly CopyPixelOperation _copyOp;
+        private readonly int _rop;
 
         private volatile bool _run;
         private TcpListener _tcp;
@@ -59,9 +59,9 @@ namespace WingArtScreen
 
         public StreamServer()
         {
-            // CaptureBlt also grabs layered windows; on Windows 7 it can make Aero flicker, so only use it on 8+.
+            // CAPTUREBLT also grabs layered windows; on Windows 7 it can make Aero flicker, so only use it on 8+.
             bool win8 = Environment.OSVersion.Version >= new Version(6, 2);
-            _copyOp = win8 ? (CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt) : CopyPixelOperation.SourceCopy;
+            _rop = win8 ? 0x40CC0020 : 0x00CC0020; // SRCCOPY (| CAPTUREBLT)
         }
 
         // ---------------------------------------------------------------- lifecycle
@@ -78,14 +78,14 @@ namespace WingArtScreen
             catch (Exception ex)
             {
                 Log.Write(ex, "TCP listen");
-                error = "Port " + StreamPort + " is busy or blocked. Is another copy running?";
+                error = Lang.F("port_busy", StreamPort);
                 return false;
             }
 
             _run = true;
             StartThread(AcceptLoop, "wingart-accept");
             StartThread(DiscoveryLoop, "wingart-discovery");
-            Raise("ON AIR  -  waiting for a viewer", false);
+            Raise("WAIT", false);
             return true;
         }
 
@@ -99,7 +99,7 @@ namespace WingArtScreen
             {
                 if (_current != null) { try { _current.Close(); } catch { } _current = null; }
             }
-            Raise("OFF AIR", false);
+            Raise("OFF", false);
         }
 
         private static void StartThread(ThreadStart fn, string name)
@@ -209,6 +209,7 @@ namespace WingArtScreen
                 c.ReceiveTimeout = 5000;
                 NetworkStream ns = c.GetStream();
 
+                Log.Write("Connection from " + remote);
                 string hello = ReadLine(ns, 128);
                 string[] p = hello.Split(' ');
                 if (p.Length < 2 || p[0] != "HELLO") { WriteLine(ns, "DENY"); return; }
@@ -242,7 +243,7 @@ namespace WingArtScreen
                 WriteLine(ns, "OK");
                 c.ReceiveTimeout = 0;
                 Log.Write("Viewer connected: " + remote + " (" + cw + "x" + ch + ")");
-                Raise("LIVE  -  " + remote.Split(':')[0], true);
+                Raise("LIVE:" + remote.Split(':')[0], true);
 
                 StartThread(() => ReadControl(c, ns, vs), "wingart-control");
                 StreamFrames(c, ns, vs);
@@ -262,7 +263,7 @@ namespace WingArtScreen
                 if (wasCurrent && _run)
                 {
                     Log.Write("Viewer disconnected: " + remote);
-                    Raise("ON AIR  -  waiting for a viewer", false);
+                    Raise("WAIT", false);
                 }
             }
         }
@@ -343,12 +344,21 @@ namespace WingArtScreen
             int effQuality = Settings.Quality;
             double avgSendMs = 0;
             var sendTimer = new Stopwatch();
+            bool captureErrorLogged = false, firstFrameLogged = false;
 
             try
             {
                 while (_run && ReferenceEquals(_current, c))
                 {
                     frameTimer.Restart();
+
+                    // Keep-alive: a zero-length frame once a second so the viewer knows we are still here.
+                    if (sinceSend.ElapsedMilliseconds > 1000)
+                    {
+                        hdr[0] = 0; hdr[1] = 0; hdr[2] = 0; hdr[3] = 0;
+                        ns.Write(hdr, 0, 4);
+                        sinceSend.Restart();
+                    }
 
                     Screen primary = PickScreen();
                     Rectangle b = primary == null ? Rectangle.Empty : primary.Bounds;
@@ -365,18 +375,14 @@ namespace WingArtScreen
                     {
                         using (Graphics g = Graphics.FromImage(full))
                         {
-                            g.CopyFromScreen(b.Location, Point.Empty, b.Size, _copyOp);
+                            Capture(g, b);
                             DrawCursor(g, b);
                         }
                     }
-                    catch (System.ComponentModel.Win32Exception)
+                    catch (Exception ex)
                     {
-                        // Secure desktop (UAC prompt / lock screen) cannot be captured. Wait and retry.
-                        Thread.Sleep(300);
-                        continue;
-                    }
-                    catch (ExternalException)
-                    {
+                        // Secure desktop (UAC prompt / lock screen) or a driver hiccup: keep the link alive and retry.
+                        if (!captureErrorLogged) { Log.Write(ex, "Capture"); captureErrorLogged = true; }
                         Thread.Sleep(300);
                         continue;
                     }
@@ -413,8 +419,8 @@ namespace WingArtScreen
                     byte[] buf = ms.GetBuffer();
                     bool same = last != null && lastLen == len && memcmp(last, buf, new UIntPtr((uint)len)) == 0;
 
-                    // Unchanged screen: send nothing, except a keep-alive once a second.
-                    if (!same || sinceSend.ElapsedMilliseconds > 1000)
+                    // Unchanged screen: send nothing (the keep-alive above covers the silence).
+                    if (!same)
                     {
                         hdr[0] = (byte)(len >> 24); hdr[1] = (byte)(len >> 16); hdr[2] = (byte)(len >> 8); hdr[3] = (byte)len;
                         sendTimer.Restart();
@@ -428,6 +434,7 @@ namespace WingArtScreen
                             lastLen = len;
                         }
                         sinceSend.Restart();
+                        if (!firstFrameLogged) { firstFrameLogged = true; Log.Write("First frame sent: " + len + " bytes, " + toSend.Width + "x" + toSend.Height); }
                     }
 
                     // Adaptive quality: if the link can't keep up, soften the picture; recover when it can.
@@ -446,6 +453,25 @@ namespace WingArtScreen
                 if (scaled != null) scaled.Dispose();
                 ms.Dispose();
             }
+        }
+
+        [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
+        [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+        [DllImport("gdi32.dll")] private static extern bool BitBlt(IntPtr dest, int x, int y, int w, int h, IntPtr src, int sx, int sy, int rop);
+
+        /// <summary>Copies the screen area into g. Uses BitBlt directly (includes layered windows); falls back to GDI+.</summary>
+        private void Capture(Graphics g, Rectangle b)
+        {
+            IntPtr screenDc = GetDC(IntPtr.Zero);
+            if (screenDc != IntPtr.Zero)
+            {
+                bool ok = false;
+                IntPtr hdc = g.GetHdc();
+                try { ok = BitBlt(hdc, 0, 0, b.Width, b.Height, screenDc, b.X, b.Y, _rop); }
+                finally { g.ReleaseHdc(hdc); ReleaseDC(IntPtr.Zero, screenDc); }
+                if (ok) return;
+            }
+            g.CopyFromScreen(b.Location, Point.Empty, b.Size, CopyPixelOperation.SourceCopy);
         }
 
         private static ImageCodecInfo FindJpeg()

@@ -46,27 +46,27 @@ namespace WingArtScreen
                     else if (line.EndsWith("\tunauthorized")) unauthorized = true;
                 }
                 if (unauthorized && !any)
-                    return "Phone found but not authorized. Unlock it and accept the \"Allow USB debugging\" prompt, then try again.";
+                    return Lang.T("usb_unauth");
                 if (!any)
-                    return "No phone found. Plug in the cable and turn on Developer options > USB debugging, then try again.";
+                    return Lang.T("usb_nodev");
 
                 string r = Run("reverse tcp:" + StreamServer.StreamPort + " tcp:" + StreamServer.StreamPort);
                 if (r.ToLowerInvariant().Contains("error"))
                 {
                     Log.Write("adb reverse: " + r);
-                    return "adb could not open the tunnel: " + r.Trim();
+                    return Lang.F("usb_tunnel", r.Trim());
                 }
                 ok = true;
-                return "USB ready. On the phone, tap \"USB CABLE\".";
+                return Lang.T("usb_ready");
             }
             catch (Win32Exception)
             {
-                return "adb was not found. Reinstall WingArt Screen with the setup file (it includes adb).";
+                return Lang.T("usb_noadb");
             }
             catch (Exception ex)
             {
                 Log.Write(ex, "Usb.Setup");
-                return "USB setup failed: " + ex.Message;
+                return Lang.F("usb_fail", ex.Message);
             }
         }
     }
