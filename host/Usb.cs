@@ -32,7 +32,7 @@ namespace WingArtScreen
         }
 
         /// <summary>Returns a message for the user. Safe to call from a background thread.</summary>
-        public static string Setup(out bool ok)
+        public static string Setup(int pcPort, out bool ok)
         {
             ok = false;
             try
@@ -50,7 +50,7 @@ namespace WingArtScreen
                 if (!any)
                     return Lang.T("usb_nodev");
 
-                string r = Run("reverse tcp:" + StreamServer.StreamPort + " tcp:" + StreamServer.StreamPort);
+                string r = Run("reverse tcp:" + StreamServer.StreamPort + " tcp:" + pcPort);
                 if (r.ToLowerInvariant().Contains("error"))
                 {
                     Log.Write("adb reverse: " + r);

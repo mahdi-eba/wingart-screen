@@ -39,6 +39,14 @@ namespace WingArtScreen
         private TcpClient _current;
 
         public bool Running { get { return _run; } }
+        public int ActivePort { get; private set; }
+
+        private static TcpListener TryListen(int port, out Exception error)
+        {
+            error = null;
+            try { var l = new TcpListener(IPAddress.Any, port); l.Start(4); return l; }
+            catch (Exception ex) { error = ex; return null; }
+        }
 
         private sealed class ViewerState { public volatile int W = 1280; public volatile int H = 720; }
 
@@ -70,17 +78,33 @@ namespace WingArtScreen
         {
             error = null;
             if (_run) return true;
-            try
+            Exception listenError;
+            TcpListener l = TryListen(StreamPort, out listenError);
+            if (l == null)
             {
-                _tcp = new TcpListener(IPAddress.Any, StreamPort);
-                _tcp.Start(4);
+                Log.Write(listenError, "TCP listen on " + StreamPort);
+                // maybe an old copy of this app is still running: close it and try again
+                if (Diag.KillStaleSelf(StreamPort))
+                {
+                    Thread.Sleep(700);
+                    l = TryListen(StreamPort, out listenError);
+                }
             }
-            catch (Exception ex)
+            if (l == null)
             {
-                Log.Write(ex, "TCP listen");
-                error = Lang.F("port_busy", StreamPort);
-                return false;
+                // let Windows pick any free port; the phone learns it via auto-discovery or the USB tunnel
+                Exception e2;
+                l = TryListen(0, out e2);
+                if (l == null)
+                {
+                    Log.Write(e2, "TCP listen on any port");
+                    error = Lang.F("port_busy", StreamPort) + "\n\n" + (listenError == null ? "" : listenError.Message);
+                    return false;
+                }
             }
+            _tcp = l;
+            ActivePort = ((IPEndPoint)l.LocalEndpoint).Port;
+            Log.Write("Listening on TCP " + ActivePort);
 
             _run = true;
             StartThread(AcceptLoop, "wingart-accept");
@@ -139,7 +163,7 @@ namespace WingArtScreen
                     if (Encoding.ASCII.GetString(data).Trim() == "WINGART_DISCOVER")
                     {
                         string name = Environment.MachineName.Replace('|', '-');
-                        byte[] reply = Encoding.UTF8.GetBytes("WINGART_HOST|" + name + "|" + StreamPort);
+                        byte[] reply = Encoding.UTF8.GetBytes("WINGART_HOST|" + name + "|" + ActivePort);
                         _udp.Send(reply, reply.Length, from);
                     }
                 }

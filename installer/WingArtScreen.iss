@@ -25,6 +25,8 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=admin
+CloseApplications=force
+RestartApplications=no
 #if Arch == "x64"
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
@@ -47,13 +49,22 @@ Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""WingArt Screen"""; Flags: runhidden; StatusMsg: "Preparing firewall..."
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""WingArt Screen"" dir=in action=allow program=""{app}\WingArtScreen.exe"" enable=yes profile=any"; Flags: runhidden; StatusMsg: "Allowing WingArt Screen through the firewall..."
-Filename: "{app}\WingArtScreen.exe"; Description: "Launch WingArt Screen"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\WingArtScreen.exe"; Description: "Launch WingArt Screen"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""WingArt Screen"""; Flags: runhidden; RunOnceId: "DelFirewallRule"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WingArtScreen.exe"; Flags: runhidden; RunOnceId: "KillApp"
 
 [Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  rc: Integer;
+begin
+  // close any copy that is still running (also in the tray) so files can be replaced
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM WingArtScreen.exe', '', SW_HIDE, ewWaitUntilTerminated, rc);
+  Result := '';
+end;
+
 function InitializeSetup(): Boolean;
 var
   Rel: Cardinal;

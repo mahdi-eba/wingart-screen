@@ -36,6 +36,7 @@ object L {
         "connecting" to arrayOf("Connecting to %s...", "در حال اتصال به %s..."),
         "wrong_code" to arrayOf("Wrong access code.\nCheck the number on your PC.", "کد دسترسی اشتباهه.\nعدد توی برنامه‌ی ویندوز رو چک کن."),
         "lost" to arrayOf("Signal lost.\nReconnecting...", "ارتباط قطع شد.\nدر حال اتصال دوباره..."),
+        "usb_hint" to arrayOf("USB tunnel is not open. On the PC, press \"USB CABLE SETUP\" first.", "تونل USB باز نیست. اول توی برنامه‌ی ویندوز «راه‌اندازی کابل USB» رو بزن."),
         "menu_touch" to arrayOf("Touch control: %s", "کنترل با لمس: %s"),
         "on" to arrayOf("ON", "روشن"),
         "off" to arrayOf("OFF", "خاموش"),

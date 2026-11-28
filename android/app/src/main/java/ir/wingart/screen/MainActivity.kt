@@ -242,7 +242,16 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------------ connect
 
     private fun connect(rawHost: String, port: Int) {
-        val host = rawHost.trim()
+        var host = rawHost.trim()
+        var targetPort = port
+        val colon = host.lastIndexOf(':')
+        if (colon > 0) {
+            val pp = host.substring(colon + 1).toIntOrNull()
+            if (pp != null) {
+                targetPort = pp
+                host = host.substring(0, colon)
+            }
+        }
         val pin = pinInput.text.toString().trim()
         if (host.isEmpty()) {
             toast(L.t("toast_host"))
@@ -258,7 +267,7 @@ class MainActivity : Activity() {
 
         val i = Intent(this, ViewerActivity::class.java)
         i.putExtra("host", host)
-        i.putExtra("port", port)
+        i.putExtra("port", targetPort)
         i.putExtra("pin", pin)
         startActivity(i)
     }

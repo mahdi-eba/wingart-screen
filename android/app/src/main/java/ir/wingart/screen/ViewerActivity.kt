@@ -427,7 +427,9 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
                     return
                 } catch (e: Exception) {
                     if (!alive) return
-                    setStatus(L.t("lost") + "\n(" + (e.message ?: e.javaClass.simpleName) + ")")
+                    val detail = e.message ?: e.javaClass.simpleName
+                    val hint = if (host == "127.0.0.1" && detail.contains("ECONNREFUSED")) "\n\n" + L.t("usb_hint") else ""
+                    setStatus(L.t("lost") + "\n(" + detail + ")" + hint)
                     try {
                         Thread.sleep(1500)
                     } catch (ie: InterruptedException) {

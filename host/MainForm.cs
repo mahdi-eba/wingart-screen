@@ -442,6 +442,7 @@ namespace WingArtScreen
                         if (a.StartsWith("169.254.")) continue;
                         if (sb.Length > 0) sb.AppendLine();
                         sb.Append(Lang.T("addr")).Append(a);
+                        if (_server.ActivePort > 0 && _server.ActivePort != StreamServer.StreamPort) sb.Append(":").Append(_server.ActivePort);
                     }
                 }
             }
@@ -493,10 +494,11 @@ namespace WingArtScreen
         {
             _btnUsb.Enabled = false;
             _lblUsb.Text = Lang.T("usb_looking");
+            int pcPort = _server.ActivePort > 0 ? _server.ActivePort : StreamServer.StreamPort;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 bool ok;
-                string msg = Usb.Setup(out ok);
+                string msg = Usb.Setup(pcPort, out ok);
                 try
                 {
                     BeginInvoke(new Action(delegate { _lblUsb.Text = msg; _btnUsb.Enabled = true; }));
