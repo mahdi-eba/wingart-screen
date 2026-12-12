@@ -13,6 +13,15 @@ namespace WingArtScreen
         public static volatile string Monitor = "";
         public static volatile bool TouchEnabled = true;
 
+        /// <summary>Lower presets also send a smaller picture: much less data, much less lag.</summary>
+        public static int MaxWidthFor(int quality)
+        {
+            if (quality <= 45) return 960;
+            if (quality <= 65) return 1280;
+            if (quality <= 80) return 1600;
+            return 1920;
+        }
+
         private static string FilePath { get { return Path.Combine(Log.Dir, "settings.ini"); } }
 
         public static void Load()

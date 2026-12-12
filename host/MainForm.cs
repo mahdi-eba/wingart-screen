@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Net.NetworkInformation;
@@ -7,6 +8,7 @@ using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using QRCoder;
 
 namespace WingArtScreen
 {
@@ -34,6 +36,8 @@ namespace WingArtScreen
         private Label _navMain, _navAbout, _lblPin, _lblStatus, _lblAddrs, _lblUsb, _langEn, _langFa;
         private Button _btnToggle, _btnUsb, _btnNewPin, _btnVirtual;
         private CheckBox _chkTouch;
+        private PictureBox _picQr;
+        private string _qrPayload;
         private ComboBox _cmbQuality, _cmbFps, _cmbMonitor;
         private bool _loading = true;
         private bool _fillingMon;
@@ -41,7 +45,7 @@ namespace WingArtScreen
         private bool _statusConnected;
 
         private static readonly string[] QualityKeys = { "q_low", "q_bal", "q_high", "q_ultra" };
-        private static readonly int[] QualityValues = { 40, 60, 80, 92 };
+        private static readonly int[] QualityValues = { 45, 60, 78, 90 };
         private static readonly int[] FpsValues = { 15, 24, 30, 45, 60 };
 
         public MainForm(bool startHidden)
@@ -191,26 +195,33 @@ namespace WingArtScreen
             _pnlMain = new Panel { Bounds = new Rectangle(30, 156, 460, 590), BackColor = Color.Transparent };
 
             _pnlMain.Controls.Add(MakeLabel(Lang.T("access_code"), Fnt(9f, FontStyle.Bold), Dim,
-                new Rectangle(0, 0, 460, 20), ContentAlignment.MiddleCenter));
+                new Rectangle(10, 0, 250, 20), ContentAlignment.MiddleCenter));
 
-            var pinBox = new Panel { Bounds = new Rectangle(110, 24, 240, 74), BackColor = Surface, BorderStyle = BorderStyle.FixedSingle };
+            var pinBox = new Panel { Bounds = new Rectangle(10, 24, 250, 74), BackColor = Surface, BorderStyle = BorderStyle.FixedSingle };
             _lblPin = MakeLabel(Settings.Pin, new Font("Courier New", 38f, FontStyle.Bold), Fg,
-                new Rectangle(0, 0, 238, 72), ContentAlignment.MiddleCenter);
+                new Rectangle(0, 0, 248, 72), ContentAlignment.MiddleCenter);
             _lblPin.RightToLeft = RightToLeft.No;
             pinBox.Controls.Add(_lblPin);
             _pnlMain.Controls.Add(pinBox);
 
-            _btnNewPin = MakeButton(Lang.T("new_code"), new Rectangle(170, 108, 120, 30), false);
+            _btnNewPin = MakeButton(Lang.T("new_code"), new Rectangle(70, 108, 130, 30), false);
             _btnNewPin.Font = Fnt(9f, FontStyle.Bold);
-            _btnNewPin.Click += delegate { Settings.Pin = Settings.NewPin(); Settings.Save(); _lblPin.Text = Settings.Pin; };
+            _btnNewPin.Click += delegate { Settings.Pin = Settings.NewPin(); Settings.Save(); _lblPin.Text = Settings.Pin; UpdateQr(); };
             _pnlMain.Controls.Add(_btnNewPin);
 
+            _pnlMain.Controls.Add(MakeLabel(Lang.T("qr_hint"), Fnt(9f, FontStyle.Italic), Dim,
+                new Rectangle(0, 144, 280, 20), ContentAlignment.MiddleCenter));
+
+            _picQr = new PictureBox { Bounds = new Rectangle(290, 0, 164, 164), BackColor = Fg, SizeMode = PictureBoxSizeMode.Zoom };
+            _pnlMain.Controls.Add(_picQr);
+            _qrPayload = null;
+
             _lblStatus = MakeLabel("", Fnt(12f, FontStyle.Bold), Fg,
-                new Rectangle(0, 156, 460, 26), ContentAlignment.MiddleCenter);
+                new Rectangle(0, 172, 460, 26), ContentAlignment.MiddleCenter);
             _pnlMain.Controls.Add(_lblStatus);
 
             _lblAddrs = MakeLabel("", new Font("Courier New", 10f), Dim,
-                new Rectangle(0, 186, 460, 56), ContentAlignment.TopCenter);
+                new Rectangle(0, 200, 460, 46), ContentAlignment.TopCenter);
             _pnlMain.Controls.Add(_lblAddrs);
 
             _pnlMain.Controls.Add(MakeLabel(Lang.T("quality"), Fnt(9f, FontStyle.Bold), Dim,
@@ -223,7 +234,7 @@ namespace WingArtScreen
             _cmbFps = MakeCombo(new Rectangle(250, 274, 190, 30));
             foreach (int f in FpsValues) _cmbFps.Items.Add(f + " fps");
 
-            int qi = 1, fi = 2;
+            int qi = 0, fi = 2;
             for (int i = 0; i < QualityValues.Length; i++) if (QualityValues[i] <= Settings.Quality) qi = i;
             for (int i = 0; i < FpsValues.Length; i++) if (FpsValues[i] <= Settings.Fps) fi = i;
             _cmbQuality.SelectedIndex = qi;
@@ -425,9 +436,18 @@ namespace WingArtScreen
             _tray.Text = ("WingArt Screen - " + text).Length > 60 ? "WingArt Screen" : "WingArt Screen - " + text;
         }
 
-        private void RefreshAddresses()
+        private static bool IsPrivateIp(string a)
         {
-            var sb = new StringBuilder();
+            if (a.StartsWith("192.168.") || a.StartsWith("10.")) return true;
+            if (!a.StartsWith("172.")) return false;
+            string[] p = a.Split('.');
+            int n;
+            return p.Length > 1 && int.TryParse(p[1], out n) && n >= 16 && n <= 31;
+        }
+
+        private static List<string> LanIps()
+        {
+            var list = new List<string>();
             try
             {
                 foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
@@ -440,14 +460,55 @@ namespace WingArtScreen
                         if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
                         string a = ua.Address.ToString();
                         if (a.StartsWith("169.254.")) continue;
-                        if (sb.Length > 0) sb.AppendLine();
-                        sb.Append(Lang.T("addr")).Append(a);
-                        if (_server.ActivePort > 0 && _server.ActivePort != StreamServer.StreamPort) sb.Append(":").Append(_server.ActivePort);
+                        list.Add(a);
                     }
                 }
             }
-            catch (Exception ex) { Log.Write(ex, "RefreshAddresses"); }
+            catch (Exception ex) { Log.Write(ex, "LanIps"); }
+            return list;
+        }
+
+        private void RefreshAddresses()
+        {
+            var sb = new StringBuilder();
+            foreach (string a in LanIps())
+            {
+                if (sb.Length > 0) sb.AppendLine();
+                sb.Append(Lang.T("addr")).Append(a);
+                if (_server.ActivePort > 0 && _server.ActivePort != StreamServer.StreamPort) sb.Append(":").Append(_server.ActivePort);
+            }
             _lblAddrs.Text = sb.Length == 0 ? Lang.T("no_net") : sb.ToString();
+            UpdateQr();
+        }
+
+        /// <summary>wingart://c?h=127.0.0.1,192.168.1.5&amp;p=47801&amp;c=1234 : USB tunnel first, then the LAN addresses.</summary>
+        private string BuildQrPayload()
+        {
+            var hosts = new List<string> { "127.0.0.1" };
+            var all = LanIps();
+            var priv = all.FindAll(IsPrivateIp);
+            hosts.AddRange(priv.Count > 0 ? priv : all);
+            int port = _server.ActivePort > 0 ? _server.ActivePort : StreamServer.StreamPort;
+            return "wingart://c?h=" + string.Join(",", hosts.ToArray()) + "&p=" + port + "&c=" + Settings.Pin;
+        }
+
+        private void UpdateQr()
+        {
+            if (_picQr == null) return;
+            try
+            {
+                string payload = BuildQrPayload();
+                if (payload == _qrPayload && _picQr.Image != null) return;
+                _qrPayload = payload;
+                var gen = new QRCodeGenerator();
+                QRCodeData data = gen.CreateQrCode(payload, QRCodeGenerator.ECCLevel.M);
+                var qr = new QRCode(data);
+                Bitmap bmp = qr.GetGraphic(4, Color.FromArgb(8, 8, 8), Fg, true);
+                Image old = _picQr.Image;
+                _picQr.Image = bmp;
+                if (old != null) old.Dispose();
+            }
+            catch (Exception ex) { Log.Write(ex, "QR"); }
         }
 
         private sealed class MonItem

@@ -5,6 +5,11 @@ plugins {
 
 val runNumber = (System.getenv("RUN_NUMBER") ?: "0").toIntOrNull() ?: 0
 
+dependencies {
+    // QR decoding (pure Java, works offline, no Google services needed)
+    implementation("com.google.zxing:core:3.5.3")
+}
+
 android {
     namespace = "ir.wingart.screen"
     compileSdk = 34

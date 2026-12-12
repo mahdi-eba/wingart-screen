@@ -229,6 +229,7 @@ namespace WingArtScreen
             try
             {
                 c.NoDelay = true;
+                try { c.SendBufferSize = 64 * 1024; } catch { } // small buffer = at most one frame in flight = low latency
                 c.SendTimeout = 8000;
                 c.ReceiveTimeout = 5000;
                 NetworkStream ns = c.GetStream();
@@ -347,10 +348,10 @@ namespace WingArtScreen
 
         // ---------------------------------------------------------------- capture + encode
 
-        private static Size Fit(Size src, int cw, int ch)
+        private static Size Fit(Size src, int cw, int ch, int maxWidth)
         {
             double s = Math.Min(1.0, Math.Min((double)cw / src.Width, (double)ch / src.Height));
-            s = Math.Min(s, 1920.0 / src.Width); // keep frames small and fast
+            s = Math.Min(s, (double)maxWidth / src.Width); // keep frames small and fast
             int w = Math.Max(2, ((int)(src.Width * s)) & ~1);
             int h = Math.Max(2, ((int)(src.Height * s)) & ~1);
             return new Size(w, h);
@@ -369,6 +370,9 @@ namespace WingArtScreen
             double avgSendMs = 0;
             var sendTimer = new Stopwatch();
             bool captureErrorLogged = false, firstFrameLogged = false;
+            IntPtr prevBuf = IntPtr.Zero;
+            int prevBytes = 0, idleCount = 0;
+            bool havePrev = false;
 
             try
             {
@@ -411,8 +415,36 @@ namespace WingArtScreen
                         continue;
                     }
 
+                    // Nothing moved on screen? Skip encoding and sending entirely (saves CPU, battery and bandwidth).
+                    bool unchanged = false;
+                    BitmapData bd = full.LockBits(new Rectangle(0, 0, full.Width, full.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+                    try
+                    {
+                        int bytes = Math.Abs(bd.Stride) * bd.Height;
+                        if (prevBuf == IntPtr.Zero || prevBytes != bytes)
+                        {
+                            if (prevBuf != IntPtr.Zero) Marshal.FreeHGlobal(prevBuf);
+                            prevBuf = Marshal.AllocHGlobal(bytes);
+                            prevBytes = bytes;
+                            havePrev = false;
+                        }
+                        if (havePrev && memcmpPtr(prevBuf, bd.Scan0, new UIntPtr((uint)bytes)) == 0) unchanged = true;
+                        else { CopyMem(prevBuf, bd.Scan0, new UIntPtr((uint)bytes)); havePrev = true; }
+                    }
+                    finally { full.UnlockBits(bd); }
+
+                    if (unchanged && last != null)
+                    {
+                        idleCount++;
+                        int idleInterval = idleCount > 20 ? 60 : 1000 / Math.Max(1, Settings.Fps); // quiet screen: look less often
+                        int idleWait = idleInterval - (int)frameTimer.ElapsedMilliseconds;
+                        if (idleWait > 0) Thread.Sleep(idleWait);
+                        continue;
+                    }
+                    idleCount = 0;
+
                     Bitmap toSend = full;
-                    Size o = Fit(b.Size, vs.W, vs.H);
+                    Size o = Fit(b.Size, vs.W, vs.H, Settings.MaxWidthFor(Settings.Quality));
                     if (o.Width != b.Width || o.Height != b.Height)
                     {
                         if (scaled == null || scaled.Width != o.Width || scaled.Height != o.Height)
@@ -475,6 +507,7 @@ namespace WingArtScreen
             {
                 if (full != null) full.Dispose();
                 if (scaled != null) scaled.Dispose();
+                if (prevBuf != IntPtr.Zero) Marshal.FreeHGlobal(prevBuf);
                 ms.Dispose();
             }
         }
@@ -522,6 +555,10 @@ namespace WingArtScreen
         [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
         [DllImport("msvcrt.dll", CallingConvention = CallingConvention.Cdecl)]
         private static extern int memcmp(byte[] a, byte[] b, UIntPtr count);
+        [DllImport("msvcrt.dll", EntryPoint = "memcmp", CallingConvention = CallingConvention.Cdecl)]
+        private static extern int memcmpPtr(IntPtr a, IntPtr b, UIntPtr count);
+        [DllImport("kernel32.dll", EntryPoint = "RtlMoveMemory")]
+        private static extern void CopyMem(IntPtr dst, IntPtr src, UIntPtr count);
 
         private static void DrawCursor(Graphics g, Rectangle bounds)
         {

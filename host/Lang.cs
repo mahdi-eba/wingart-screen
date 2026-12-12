@@ -29,6 +29,7 @@ namespace WingArtScreen
             { "mon_main", new[] { "Main display (mirror)", "صفحه‌ی اصلی (میرور)" } },
             { "mon_disp", new[] { "Display", "نمایشگر" } },
             { "mon_tag", new[] { " (main)", " (اصلی)" } },
+            { "qr_hint", new[] { "Scan with the phone app", "با اپ گوشی اسکن کن" } },
             { "touch", new[] { "Allow touch control from the phone / tablet", "اجازه‌ی کنترل با لمس از گوشی / تبلت" } },
             { "btn_stop", new[] { "STOP BROADCAST", "توقف پخش" } },
             { "btn_start", new[] { "START BROADCAST", "شروع پخش" } },

@@ -5,6 +5,8 @@ import android.app.AlertDialog
 import android.content.pm.ActivityInfo
 import android.os.Handler
 import android.os.Looper
+import android.net.wifi.WifiManager
+import android.util.DisplayMetrics
 import android.view.MotionEvent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -128,7 +130,7 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
         root.addView(menu, mlp)
 
         setContentView(root)
-        setStatus(L.f("connecting", host))
+        setStatus(L.f("connecting", shownHost()))
     }
 
     override fun onResume() {
@@ -186,11 +188,26 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
         holderRef = null
     }
 
+    /** Hardware canvas (Android 8+) draws big frames much faster than the software one. */
+    private fun lockCanvasFast(h: SurfaceHolder): android.graphics.Canvas? {
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                return h.surface.lockHardwareCanvas()
+            } catch (e: Exception) {
+            }
+        }
+        return h.lockCanvas()
+    }
+
+    private fun candidateList(): List<String> = host.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun shownHost(): String = candidateList().firstOrNull { it != "127.0.0.1" } ?: host
+
     private fun draw(bmp: Bitmap) {
         val h = holderRef ?: return
         var canvas: android.graphics.Canvas? = null
         try {
-            canvas = h.lockCanvas() ?: return
+            canvas = lockCanvasFast(h) ?: return
             canvas.drawColor(Color.BLACK)
             val s = minOf(canvas.width.toFloat() / bmp.width, canvas.height.toFloat() / bmp.height)
             val dw = (bmp.width * s).toInt()
@@ -339,6 +356,10 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
         throw IOException("line too long")
     }
 
+    private class DeniedException : IOException("denied")
+
+    private inner class Session(val sock: Socket, val out: java.io.OutputStream, val inp: DataInputStream)
+
     private inner class Worker : Thread("wingart-viewer") {
         @Volatile
         private var alive = true
@@ -364,37 +385,82 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
             }
         }
 
+        /** USB tunnel first, then addresses on the phone's own Wi-Fi subnet, then the rest. */
+        private fun orderCandidates(c: List<String>): List<String> {
+            if (c.size < 2) return c
+            var prefix = ""
+            try {
+                val wm = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
+                @Suppress("DEPRECATION")
+                val ip = wm.dhcpInfo?.ipAddress ?: 0
+                if (ip != 0) prefix = "${ip and 0xFF}.${(ip shr 8) and 0xFF}.${(ip shr 16) and 0xFF}."
+            } catch (e: Exception) {
+            }
+            return c.sortedBy {
+                when {
+                    it == "127.0.0.1" -> 0
+                    prefix.isNotEmpty() && it.startsWith(prefix) -> 1
+                    else -> 2
+                }
+            }
+        }
+
+        /** Connects and says hello. A dead USB tunnel accepts the connection and drops it, so each address is fully tested. */
+        private fun openSession(cands: List<String>): Session {
+            var last: Exception? = null
+            val dm = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealMetrics(dm)
+            val w = maxOf(dm.widthPixels, dm.heightPixels)
+            val h = minOf(dm.widthPixels, dm.heightPixels)
+
+            for (c in cands) {
+                if (!alive) throw IOException("stopped")
+                val p = if (c == "127.0.0.1") Noir.STREAM_PORT else port
+                val t = Socket()
+                try {
+                    t.tcpNoDelay = true
+                    try {
+                        t.receiveBufferSize = 256 * 1024
+                    } catch (e: Exception) {
+                    }
+                    t.connect(InetSocketAddress(c, p), if (cands.size > 1) 1500 else 4000)
+                    sock = t
+                    t.soTimeout = 8000
+                    val out = t.getOutputStream()
+                    val inp = DataInputStream(BufferedInputStream(t.getInputStream(), 64 * 1024))
+                    out.write("HELLO $pin $w $h\n".toByteArray())
+                    out.flush()
+                    val reply = readLine(inp)
+                    if (reply.startsWith("DENY")) throw DeniedException()
+                    if (!reply.startsWith("OK")) throw IOException("unexpected reply")
+                    return Session(t, out, inp)
+                } catch (e: DeniedException) {
+                    try {
+                        t.close()
+                    } catch (x: Exception) {
+                    }
+                    throw e
+                } catch (e: Exception) {
+                    last = e
+                    try {
+                        t.close()
+                    } catch (x: Exception) {
+                    }
+                }
+            }
+            throw last ?: IOException("no address")
+        }
+
         override fun run() {
             while (alive) {
                 var s: Socket? = null
                 try {
-                    setStatus(L.f("connecting", host))
-                    s = Socket()
-                    sock = s
-                    s.tcpNoDelay = true
-                    s.connect(InetSocketAddress(host, port), 4000)
-                    s.soTimeout = 8000
-
-                    val out = s.getOutputStream()
-                    val inp = DataInputStream(BufferedInputStream(s.getInputStream(), 64 * 1024))
-
-                    val dm = android.util.DisplayMetrics()
-                    @Suppress("DEPRECATION")
-                    windowManager.defaultDisplay.getRealMetrics(dm)
-                    val w = maxOf(dm.widthPixels, dm.heightPixels)
-                    val h = minOf(dm.widthPixels, dm.heightPixels)
-                    out.write("HELLO $pin $w $h\n".toByteArray())
-                    out.flush()
-
-                    val reply = readLine(inp)
-                    if (reply.startsWith("DENY")) {
-                        setStatus(L.t("wrong_code"))
-                        alive = false
-                        Thread.sleep(2500)
-                        runOnUiThread { finish() }
-                        return
-                    }
-                    if (!reply.startsWith("OK")) throw IOException("unexpected reply")
+                    setStatus(L.f("connecting", shownHost()))
+                    val sess = openSession(orderCandidates(candidateList()))
+                    s = sess.sock
+                    val out = sess.out
+                    val inp = sess.inp
 
                     setStatus(null)
 
@@ -423,6 +489,15 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
                         closed.set(true)
                         queue = null
                     }
+                } catch (e: DeniedException) {
+                    setStatus(L.t("wrong_code"))
+                    alive = false
+                    try {
+                        Thread.sleep(2500)
+                    } catch (ie: InterruptedException) {
+                    }
+                    runOnUiThread { finish() }
+                    return
                 } catch (e: InterruptedException) {
                     return
                 } catch (e: Exception) {
@@ -444,36 +519,62 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
             }
         }
 
+        /**
+         * Two threads: one reads frames off the network, one decodes and draws.
+         * If decoding is slower than the PC sends, old frames are dropped so the picture never lags behind.
+         */
         private fun streamLoop(inp: DataInputStream) {
-            val opts = BitmapFactory.Options()
-            opts.inMutable = true
-            var reuse: Bitmap? = null
-            var buf = ByteArray(512 * 1024)
+            val frames = java.util.concurrent.ArrayBlockingQueue<ByteArray>(1)
+            val running = java.util.concurrent.atomic.AtomicBoolean(true)
 
-            while (alive) {
-                val len = inp.readInt()
-                if (len == 0) continue // keep-alive from the PC
-                if (len < 0 || len > 16 * 1024 * 1024) throw IOException("bad frame size: $len")
-                if (buf.size < len) buf = ByteArray(len)
-                inp.readFully(buf, 0, len)
-
-                opts.inBitmap = reuse
-                var bmp: Bitmap? = try {
-                    BitmapFactory.decodeByteArray(buf, 0, len, opts)
-                } catch (e: Exception) {
-                    opts.inBitmap = null
-                    try {
-                        BitmapFactory.decodeByteArray(buf, 0, len, opts)
-                    } catch (e2: Exception) {
+            val decoder = Thread {
+                val opts = BitmapFactory.Options()
+                opts.inMutable = true
+                var reuse: Bitmap? = null
+                while (running.get() && alive) {
+                    val f: ByteArray = (try {
+                        frames.poll(300, TimeUnit.MILLISECONDS)
+                    } catch (e: InterruptedException) {
                         null
+                    }) ?: continue
+                    opts.inBitmap = reuse
+                    val bmp: Bitmap? = try {
+                        BitmapFactory.decodeByteArray(f, 0, f.size, opts)
+                    } catch (e: Exception) {
+                        opts.inBitmap = null
+                        try {
+                            BitmapFactory.decodeByteArray(f, 0, f.size, opts)
+                        } catch (e2: Exception) {
+                            null
+                        }
+                    }
+                    if (bmp == null) {
+                        reuse = null
+                        continue
+                    }
+                    reuse = bmp
+                    draw(bmp)
+                }
+            }
+            decoder.isDaemon = true
+            decoder.start()
+
+            try {
+                var buf = ByteArray(512 * 1024)
+                while (alive) {
+                    val len = inp.readInt()
+                    if (len == 0) continue // keep-alive from the PC
+                    if (len < 0 || len > 16 * 1024 * 1024) throw IOException("bad frame size: $len")
+                    if (buf.size < len) buf = ByteArray(len)
+                    inp.readFully(buf, 0, len)
+                    val copy = buf.copyOf(len)
+                    if (!frames.offer(copy)) {
+                        frames.poll()
+                        frames.offer(copy)
                     }
                 }
-                if (bmp == null) {
-                    reuse = null
-                    continue
-                }
-                reuse = bmp
-                draw(bmp)
+            } finally {
+                running.set(false)
             }
         }
     }

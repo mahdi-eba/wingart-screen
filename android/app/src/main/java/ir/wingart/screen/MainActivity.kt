@@ -161,6 +161,8 @@ class MainActivity : Activity() {
         ruleLp.topMargin = dp(18)
         col.addView(rule, ruleLp)
 
+        col.add(button(L.t("scan"), true) { startActivity(Intent(this, ScanActivity::class.java)) }, top = 20)
+
         col.add(label(L.t("now_showing"), 12f, Noir.FG, bold = true, spacing = 0.2f), top = 20)
         scanText = label(L.t("searching"), 13f, Noir.DIM, italic = true)
         col.add(scanText, top = 4)
@@ -179,7 +181,7 @@ class MainActivity : Activity() {
         pinInput.filters = arrayOf<InputFilter>(InputFilter.LengthFilter(4))
         col.add(pinInput, top = 10)
 
-        col.add(button(L.t("connect"), true) { connect(hostInput.text.toString(), Noir.STREAM_PORT) }, top = 16)
+        col.add(button(L.t("connect"), false) { connect(hostInput.text.toString(), Noir.STREAM_PORT) }, top = 16)
         col.add(button(L.t("usb"), false) { connect("127.0.0.1", Noir.STREAM_PORT) }, top = 10)
         col.add(
             label(L.t("usb_note"), 12f, Noir.DIM, italic = true),
